@@ -16,3 +16,22 @@ whatsapp/qr*.png
 
 # Build del frontend
 frontend/dist/
+
+# Entorno local, dependencias y sesiones no forman parte del proyecto publicable
+**/node_modules/
+whatsapp/tokens/
+
+# Contextos y prompts locales
+AGENTS.md
+**/AGENTS.md
+GEMINI.md
+*_CONTEXTO.md
+CONTINUAR_OPENCODE.md
+
+# Artefactos locales de ejecución
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite-*
+*.log
+*.tmp

@@ -18,23 +18,30 @@ export default function PlateResultScreen({
   const [error, setError] = useState('');
   const [data, setData] = useState<ConsultaPlaca | null>(null);
 
+  const consultar = useCallback(() => publicService.consultarPlaca(placa), [placa]);
+
   const cargar = useCallback(async () => {
     setCargando(true);
     setError('');
     setData(null);
     try {
-      const respuesta = await publicService.consultarPlaca(placa);
+      const respuesta = await consultar();
       setData(respuesta.data);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ocurrió un error inesperado.');
     } finally {
       setCargando(false);
     }
-  }, [placa]);
+  }, [consultar]);
 
   useEffect(() => {
-    cargar();
-  }, [cargar]);
+    let vigente = true;
+    consultar()
+      .then((respuesta) => { if (vigente) setData(respuesta.data); })
+      .catch((e) => { if (vigente) setError(e instanceof Error ? e.message : 'Ocurrió un error inesperado.'); })
+      .finally(() => { if (vigente) setCargando(false); });
+    return () => { vigente = false; };
+  }, [consultar]);
 
   return (
     <ScrollView style={styles.flex} contentContainerStyle={styles.contenido}>

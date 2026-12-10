@@ -13,9 +13,36 @@
 .content.content--cotizador { max-width: 1540px; }
 .cot-workspace { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
 .cot-budget { display: grid; gap: .45rem; }
+.cotizador .cot-verify { width: 100%; margin-block: .5rem; color: white; background: #16395d; font-weight: 700; }
+.cot-rejection { display: grid; gap: .55rem; margin-block: .7rem; padding: .8rem; border: 1px solid #e0b2a8; border-inline-start: 4px solid #a33a28; border-radius: .5rem; background: #fff6f3; }
+.cot-rejection p { color: #71291e; }
+.cot-simulation { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .65rem; }
 .cot-notice { padding: .8rem; background: #f3f7fc; border-inline-start: 3px solid #446582; border-radius: .3rem; }
 .cot-total { padding: .9rem; border-radius: .55rem; background: #eaf3fc; color: #16395d; }
 .cot-total strong { display: inline-block; margin-top: .35rem; font-size: 1.2rem; }
+.cot-quote-card { display: grid; gap: .5rem; margin-block: .7rem 1rem; padding: clamp(1rem, 3vw, 1.35rem); border: 1px solid #b8cee3; border-radius: .8rem; background: linear-gradient(145deg, #f7fbff, #eaf3fc); box-shadow: 0 5px 18px #16395d12; }
+.cot-quote-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
+.cot-quote-title span, .cot-confidence span { display: block; color: #52657b; font-size: .86rem; }
+.cot-quote-title h3 { margin: .1rem 0; color: #16395d; font-size: 1.35rem; }
+.cot-confidence { padding: .55rem .75rem; border: 1px solid #cbd9e8; border-radius: .5rem; background: white; }
+.cot-confidence strong { display: block; margin-top: .12rem; color: #16395d; font-size: 1.12rem; }
+.cot-quote-note { color: #465a70; font-size: .9rem; }
+.cot-documentation { display: grid; gap: .25rem; padding: .65rem .75rem; border-inline-start: 3px solid #6688aa; border-radius: .35rem; background: #fff; }
+.cot-documentation p { margin: .1rem 0; }
+.cot-approved-reason { display: grid; gap: .2rem; padding: .65rem .75rem; border-inline-start: 3px solid #23744a; border-radius: .35rem; background: #f2faf5; font-size: .92rem; }
+.cot-commercial-scenario { border-inline-start-color: #b06b00; background: #fff8e9; }
+.cot-price-range { display: grid; gap: .2rem; padding: .7rem .8rem; border: 1px solid #cbd9e8; border-radius: .5rem; background: #fff; }
+.cot-price-range small { color: #52657b; }
+.cot-savings { padding: .55rem .7rem; border-radius: .4rem; color: #155c38; background: #e8f6ed; }
+.cot-approved-row { padding: .6rem .75rem; border-top: 1px solid #dce4ee; }
+.cot-approved-row small { color: #52657b; }
+.cot-quote-lines { padding: .4rem .7rem; border-radius: .5rem; background: white; }
+.cot-quote-lines p { display: flex; justify-content: space-between; gap: .8rem; margin: .25rem 0; }
+.cot-grand-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .5rem; padding: .8rem .9rem; border-radius: .55rem; color: white; background: #16395d; }
+.cot-grand-total span { font-weight: 700; letter-spacing: .035em; }
+.cot-grand-total strong { font-size: clamp(1.8rem, 6vw, 2.55rem); line-height: 1.1; }
+.cotizador .cot-save-quote { min-height: 2.8rem; color: white; border-color: #145e3b; background: #167447; font-size: 1rem; font-weight: 800; }
+.cotizador .cot-save-quote:disabled { color: #35475a; background: #d9e1e9; border-color: #c1ccd7; }
 .cot-price-list { margin-top: .6rem; border-top: 1px solid #dce4ee; padding-top: .6rem; }
 .cot-price-list dl { display: grid; gap: .4rem; margin: .65rem 0 0; }
 .cot-price-list dl div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .7rem; padding: .45rem .55rem; background: #f6f8fb; border-radius: .35rem; }

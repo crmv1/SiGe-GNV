@@ -36,7 +36,10 @@ def check(samples, isolated):
                 label=sample['label']
                 page.locator('input[type=file]:not([capture])').set_input_files(sample['path'])
                 expect(page.get_by_alt_text('Vista previa del vehículo')).to_be_visible()
-                page.get_by_role('button',name='Identificar vehículo').click()
+                simulation = page.get_by_role('heading', name='Simulación económica preliminar').locator('..')
+                cylinder = page.get_by_label('Cilindro para la simulación')
+                cylinder.select_option('40')
+                page.get_by_role('button',name='VERIFICAR PRESUPUESTO').click()
                 if label=='__desconocido__':
                     expect(page.get_by_text('Vehículo no reconocido',exact=False)).to_be_visible(timeout=60000)
                     select.select_option(label='Toyota Corolla')
@@ -44,13 +47,20 @@ def check(samples, isolated):
                 else:
                     expect(page.get_by_text('Sugerencias a confirmar',exact=False)).to_be_visible(timeout=60000)
                     expect(select.locator('option:checked')).to_have_text(label)
+                    expect(page.get_by_role('button', name=re.compile(fr'{label}.*\d+\.\d+ %'))).to_be_visible()
+                expect(simulation.get_by_text('Total referencial 8.500,00 Bs')).to_be_visible()
+                expect(simulation.get_by_text('Total referencial 10.300,00 Bs')).to_be_visible()
                 print(f'{label}: fotografía y resultado comprobados',flush=True)
                 if label=='Toyota Corolla':
-                    page.get_by_label('Año confirmado del vehículo').fill('2012')
                     if not isolated:
+                        page.get_by_label('Año confirmado del vehículo').fill('2020')
+                        cylinder.select_option('60')
+                        expect(simulation.get_by_text('Total referencial 9.500,00 Bs')).to_be_visible()
+                        expect(simulation.get_by_text('Total referencial 11.300,00 Bs')).to_be_visible()
                         expect(page.get_by_text('No hay alternativas comerciales verificadas para Toyota Corolla',exact=False)).to_be_visible()
                         expect(page.get_by_role('button',name='Guardar presupuesto')).to_have_count(0)
                         continue
+                    page.get_by_label('Año confirmado del vehículo').fill('2012')
                     if not page.get_by_text('E2E · Variante A',exact=False).first.is_visible():
                         raise ValueError('No se encontró la ficha de la prueba aislada.')
                     expect(page.get_by_text('Confirma la generación o variante',exact=False)).to_be_visible()

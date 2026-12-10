@@ -70,7 +70,7 @@ router.post('/fichas', requireAdmin, run(async ({ body: b }) => {
   return { success: true };
 }));
 
-router.post('/alternativas', run(async ({ body: b, user }) => transaction(async (db) => {
+router.post('/alternativas', requireAdmin, run(async ({ body: b, user }) => transaction(async (db) => {
   if (b.confirmada !== true) bad('Confirma la validación técnica.');
   const [[ficha]] = await db.execute(`SELECT f.verificada,f.desde,f.hasta FROM cot_fichas f
     WHERE f.id=? AND ${fichaComercial} FOR UPDATE`, [integer(b.ficha_id)]);
@@ -81,7 +81,30 @@ router.post('/alternativas', run(async ({ body: b, user }) => transaction(async 
     [b.ficha_id,b.equipo_id,b.litros,text(b.notas,1000),user.id]);
   return { success: true };
 })));
-router.delete('/alternativas/:id', run(async ({ params }) => {
+// Versiona la aprobacion: la fila anterior queda inactiva para conservar el historial.
+router.put('/alternativas/:id', requireAdmin, run(async ({ params, body: b, user }) => transaction(async (db) => {
+  if (b.confirmada !== true) bad('Confirma la nueva validacion tecnica.');
+  const id = integer(Number(params.id));
+  const [[previous]] = await db.execute(`SELECT a.id,a.ficha_id,f.modelo_id FROM cot_alternativas a
+    JOIN cot_fichas f ON f.id=a.ficha_id WHERE a.id=? AND a.activa=1 FOR UPDATE`, [id]);
+  if (!previous) bad('La alternativa activa ya no existe. Recarga el catalogo.');
+  const fichaId = integer(b.ficha_id);
+  const [[ficha]] = await db.execute(`SELECT f.id,f.verificada,f.desde,f.hasta FROM cot_fichas f
+    WHERE f.id=? AND ${fichaComercial} FOR UPDATE`, [fichaId]);
+  if (!ficha?.verificada || ficha.desde == null || ficha.hasta == null) bad('La ficha debe estar verificada y tener un rango de años documentado.');
+  const [[newFicha]] = await db.execute('SELECT modelo_id FROM cot_fichas WHERE id=?', [fichaId]);
+  if (newFicha.modelo_id !== previous.modelo_id) bad('La nueva version debe conservar el mismo modelo de vehiculo.');
+  const equipmentId = integer(b.equipo_id);
+  const litros = integer(b.litros);
+  const notas = text(b.notas, 1000);
+  await exists('SELECT id FROM cot_equipos WHERE id=?', equipmentId);
+  await exists('SELECT litros FROM cot_cilindros WHERE litros=?', litros);
+  await db.execute('UPDATE cot_alternativas SET activa=0 WHERE id=?', [id]);
+  const [result] = await db.execute(`INSERT INTO cot_alternativas (ficha_id,equipo_id,litros,notas,verificada_por)
+    VALUES (?,?,?,?,?)`, [fichaId,equipmentId,litros,notas,user.id]);
+  return { success: true, version_anterior: id, alternativa_id: result.insertId };
+})));
+router.delete('/alternativas/:id', requireAdmin, run(async ({ params }) => {
   await query('UPDATE cot_alternativas SET activa=0 WHERE id=?', [integer(Number(params.id))]);
   return { success: true };
 }));
@@ -102,10 +125,57 @@ router.put('/cilindros/:litros', requireAdmin, run(async ({ params, body: b }) =
     [decimal(b.precio),producto,optional(b.ficha_oficial,(v)=>text(v,500)),optional(b.datos_verificados,(v)=>text(v,1000)),integer(Number(params.litros))]);
   return { success: true };
 }));
+router.post('/cilindros', requireAdmin, run(async ({ body: b }) => {
+  const litros = integer(b.litros);
+  const precio = decimal(b.precio);
+  const producto = optional(b.producto_id, (v) => integer(v));
+  if (producto != null) await exists('SELECT id_producto FROM inventario_productos WHERE id_producto=?', producto);
+  const fichaOficial = optional(b.ficha_oficial, (v) => text(v, 500));
+  const detalles = optional(b.datos_verificados, (v) => text(v, 1000));
+  await query('INSERT INTO cot_cilindros (litros,precio,producto_id,ficha_oficial,datos_verificados) VALUES (?,?,?,?,?)',
+    [litros,precio,producto,fichaOficial,detalles]);
+  return { success: true, litros };
+}));
 
 router.post('/presupuestos', run(async ({ body: b, user }) => transaction(async (db) => {
-  if (b.confirmado !== true) bad('Confirma el vehículo, año, equipo y cilindro.');
-  const anio = year(b.anio);
+  if (b.confirmado !== true) bad('Confirma el modelo y las opciones antes de guardar.');
+  const anio = b.modo === 'comercial_referencial'
+    ? (b.anio == null || b.anio === '' ? null : year(b.anio))
+    : year(b.anio);
+  if (b.modo === 'comercial_referencial') {
+    const modeloId = integer(b.modelo_id);
+    const equipoId = integer(b.equipo_id);
+    const litros = integer(b.litros);
+    const [[catalogo]] = await db.execute(`SELECT m.marca,m.modelo,e.id AS equipo_id,e.nombre AS equipo,
+        e.precio AS precio_kit,c.litros,c.precio AS precio_cilindro,g.modalidad
+      FROM cot_modelos m JOIN cot_equipos e ON e.id=? JOIN cot_cilindros c ON c.litros=?
+      JOIN cot_config g ON g.id=1
+      WHERE m.id=? FOR UPDATE`, [equipoId, litros, modeloId]);
+    if (!catalogo) bad('No se encontro el modelo o la opcion comercial en el catalogo.');
+    const totalVisto = decimal(b.total_visto);
+    const importes = calcular(catalogo.precio_kit, catalogo.precio_cilindro, catalogo.modalidad);
+    if (Math.round(totalVisto * 100) !== Math.round(importes.total * 100)) {
+      bad('Los precios cambiaron. Actualiza la cotizacion y vuelve a confirmar.');
+    }
+    const datos = {
+      tipo_presupuesto: 'comercial_referencial',
+      alcance: 'precios_comerciales_sin_compatibilidad_verificada',
+      validacion_tecnica: 'pendiente_por_el_taller',
+      marca: catalogo.marca,
+      modelo: catalogo.modelo,
+      anio,
+      anio_pendiente_confirmacion: anio == null,
+      equipo_id: catalogo.equipo_id,
+      equipo: catalogo.equipo,
+      litros_comparacion: catalogo.litros,
+      capacidad_tecnica_confirmada: false,
+      ...importes,
+      nota: 'Importes del catalogo comercial. La combinacion y la capacidad no estan aprobadas para este vehiculo; el taller debe evaluar la instalacion.',
+    };
+    const [result] = await db.execute('INSERT INTO cot_historial (usuario_id,datos) VALUES (?,?)',
+      [user.id, JSON.stringify(datos)]);
+    return { id: result.insertId, datos };
+  }
   const [[data]] = await db.execute(`SELECT m.marca,m.modelo,f.generacion,f.desde,f.hasta,a.id AS alternativa_id,a.notas,
       e.nombre AS equipo,e.precio AS precio_kit,c.litros,c.precio AS precio_cilindro,g.modalidad
     FROM cot_alternativas a JOIN cot_fichas f ON a.ficha_id=f.id JOIN cot_modelos m ON f.modelo_id=m.id

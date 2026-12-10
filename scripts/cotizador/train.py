@@ -25,6 +25,11 @@ def main(args):
     if not 0 < args.umbral <= 1 or not 0 < args.margen <= 1:
         raise ValueError('El umbral y el margen deben pertenecer a (0,1].')
     tf.keras.utils.set_random_seed(42)
+    devices=tf.config.list_physical_devices('GPU')
+    for device in devices:
+        tf.config.experimental.set_memory_growth(device,True)
+    batch_size=24 if devices else 16
+    print(f'TensorFlow: {len(devices)} GPU visibles; lote {batch_size}.',flush=True)
     if sys.version_info >= (3, 12) and tf.__version__.startswith('2.16.'):
         from tf_keras.src import backend
         from tf_keras.src.utils import tf_utils
@@ -65,7 +70,7 @@ def main(args):
         ds = tf.data.Dataset.from_tensor_slices(([str(args.dataset/r['path']) for r in rows], [labels.index(r['modelo']) for r in rows]))
         if part == 'train':
             ds = ds.shuffle(len(rows), seed=42)
-        return ds.map(read, num_parallel_calls=tf.data.AUTOTUNE).batch(32).prefetch(tf.data.AUTOTUNE)
+        return ds.map(read, num_parallel_calls=2).batch(batch_size).prefetch(1)
 
     train, val, test = (data(p) for p in ('train','val','test'))
     factories = {'mobilenetv2':tf.keras.applications.MobileNetV2,
