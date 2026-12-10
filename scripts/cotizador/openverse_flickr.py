@@ -29,12 +29,16 @@ QUERIES = {
     'Toyota Caldina': ['Toyota Caldina', 'カルディナ ST215', 'Toyota Caldina Bolivia'],
     'Toyota Succeed': ['Toyota Succeed', 'サクシード NCP51', 'Toyota Succeed Perú'],
     'Toyota Voxy': ['Toyota Voxy', 'ヴォクシー AZR60', 'Toyota Voxy Bolivia'],
+    'Nissan Wingroad': ['Nissan Wingroad', '日産 ウイングロード Y12', 'Nissan Wingroad taxi Perú'],
+    'Toyota Wish': ['Toyota Wish', 'トヨタ ウィッシュ ZNE10', 'Toyota Wish trufi Cochabamba'],
+    'Mazda Familia': ['Mazda Familia', 'Mazda Familia Van BVY12', 'マツダ ファミリアバン NCP160M', 'Mazda Familia Bolivia'],
 }
 JAPANESE = dict(zip(sorted(LABELS), '''アクセント ポーター ファミリア デリカ ADバン ブルーバード キャラバン マーチ セントラ サニー ティーダ ウイングロード APV アルト キャリイ スイフト カルディナ カローラ ハイエース イプサム ノア プロボックス RAV4 スターレット サクシード ターセル ヴィッツ ヴォクシー ウィッシュ ヤリス'''.split(), strict=True))
 CODES = {'Nissan Sunny':'FB15 B13 B14', 'Toyota Hiace':'H100 H200', 'Toyota Probox':'NCP51 NSP160',
          'Toyota Noah':'AZR60 ZRR70', 'Nissan AD':'Y10 Y11 Y12', 'Suzuki Carry':'DA63T DD51T',
          'Nissan Caravan':'E24 E25 E26', 'Toyota Ipsum':'ACM21 SXM10', 'Toyota Caldina':'ST195 ST215 ST246',
-         'Toyota Succeed':'NCP51 NCP160', 'Toyota Voxy':'AZR60 ZRR70'}
+         'Toyota Succeed':'NCP51 NCP55 NCP160', 'Toyota Voxy':'AZR60 ZRR70 ZRR80',
+         'Nissan Wingroad':'Y10 Y11 Y12', 'Toyota Wish':'ZNE10 ANE11 ZGE20'}
 
 
 def original(url):
@@ -47,7 +51,7 @@ def original(url):
     return raw,ext,hashlib.sha256(raw).hexdigest()
 
 
-def collect(out, limit, page, resume=False, all_models=False, sweep=False, known=(), provider='flickr', priority=False, selected=()):
+def collect(out, limit, page, resume=False, all_models=False, sweep=False, known=(), provider='flickr', priority=False, selected=(), progress=None,deadline=None):
     out.mkdir(parents=True, exist_ok=resume)
     seen, hashes, counts, errors = set(), set(), Counter(), []
     manifest=out/'para_revision.csv'
@@ -87,15 +91,22 @@ def collect(out, limit, page, resume=False, all_models=False, sweep=False, known
             *(f'{m} {code}' for code in CODES.get(m,'').split()),*(f'{m} {y}' for y in (1995,2000,2005,2010,2015))])) for m,queries in queries_by_model.items()}
     if selected:
         queries_by_model={model:queries_by_model.get(model,[model]) for model in selected}
+    verified={}
+    if priority and progress and progress.is_file():
+        try:
+            verified={row['modelo']:int(row['verificadas']) for row in json.loads(progress.read_text(encoding='utf8'))}
+        except (OSError,ValueError,TypeError,KeyError):
+            print('Avance no disponible; se prioriza por cobertura de candidatas.',flush=True)
     with manifest.open('a',encoding='utf8',newline='') as stream:
         writer=csv.DictWriter(stream,FIELDS)
         if not exists: writer.writeheader(); stream.flush()
-        models=sorted(queries_by_model,key=lambda m:coverage[m]+counts[m]) if priority else queries_by_model
+        models=sorted(queries_by_model,key=lambda m:(verified.get(m,0),coverage[m]+counts[m])) if priority else queries_by_model
         for label in models:
             queries=queries_by_model[label]
             from collections import deque
             pending=deque((q,state.get('pages',{}).get(q,page)) for q in queries if q not in state['done'])
             while pending:
+                if deadline is not None and time.time()>=deadline:save();return None
                 query,current=pending.popleft()
                 url='https://api.openverse.org/v1/images/?'+urlencode(dict(q=query,source=provider,license='by,by-sa,cc0',page_size=limit,page=current))
                 try:
@@ -109,6 +120,7 @@ def collect(out, limit, page, resume=False, all_models=False, sweep=False, known
                     continue
                 retry_query=False
                 for item in items:
+                    if deadline is not None and time.time()>=deadline:save();return None
                     lid=('CC-'+str(item.get('license'))+'-'+str(item.get('license_version'))).upper().replace('CC-CC0','CC0')
                     source=(item.get('foreign_landing_url') or '').rstrip('/')
                     image=item.get('url') or ''
@@ -138,6 +150,8 @@ def collect(out, limit, page, resume=False, all_models=False, sweep=False, known
                         (out/filename).parent.mkdir(parents=True,exist_ok=True)
                         (out/filename).write_bytes(content)
                         row['archivo']=filename.as_posix(); writer.writerow(row); stream.flush(); counts[label]+=1
+                        with (out/'metadatos_completos.jsonl').open('a',encoding='utf8') as metadata:
+                            metadata.write(json.dumps(dict(row,size=len(content),openverse_original=item,consulta_original=url),ensure_ascii=False)+'\n')
                         seen.add(source)
                 if not retry_query:
                     if sweep and items and current < result.get('page_count',current):
@@ -169,8 +183,9 @@ if __name__=='__main__':
     p.add_argument('--fuente',choices=('flickr','wikimedia','wordpress'),default='flickr')
     p.add_argument('--modelos',nargs='+',choices=LABELS)
     p.add_argument('--prioridad',action='store_true')
+    p.add_argument('--avance',type=Path,help='Corte auditado para ordenar primero por verificadas.')
     args=p.parse_args()
     while True:
-        retry=collect(args.destino,args.por_consulta,args.pagina,args.reanudar,args.todos,args.barrido,args.conocidos,args.fuente,args.prioridad,args.modelos)
+        retry=collect(args.destino,args.por_consulta,args.pagina,args.reanudar,args.todos,args.barrido,args.conocidos,args.fuente,args.prioridad,args.modelos,args.avance)
         if not args.continuo or retry is None: break
         time.sleep(max(1,retry-time.time()+1)); args.reanudar=True

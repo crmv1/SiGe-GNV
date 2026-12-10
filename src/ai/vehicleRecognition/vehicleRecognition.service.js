@@ -67,6 +67,10 @@
 //  para traer PRECIOS. Nunca `inventario_productos`.
 // ============================================================
 import { obtenerPrecioParametro } from '../../modules/inventario/inventario.service.js';
+import { spawn } from 'node:child_process';
+import { access, mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** Clave por defecto del parametro de precio con la mano de obra. */
 export const CLAVE_PRECIO_INSTALACION = 'instalacion_gnv';
@@ -109,15 +113,47 @@ export function clavePrecioCilindro(capacidad_litros) {
   return `${prefijo}${capacidad}`;
 }
 
-/** Clases de ejemplo. Se reemplazan por las del modelo real. */
-const CLASES_MOCK = [
-  { marca: 'Toyota', modelo: 'Corolla' },
-  { marca: 'Toyota', modelo: 'Hilux' },
-  { marca: 'Volkswagen', modelo: 'Gol' },
-  { marca: 'Chevrolet', modelo: 'Corsa' },
-  { marca: 'Nissan', modelo: 'March' },
-  { marca: 'Hyundai', modelo: 'Tucson' },
-];
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../');
+const DATASET_ROOT = path.join(process.env.LOCALAPPDATA || '', 'SIGE-GNV-Dataset');
+// Experimental v10 candidate selected on the frozen validation split only.
+// v9 and v8 artifacts remain immutable rollback candidates; override this path
+// with SIGE_VEHICLE_MODEL_ARTIFACT to restore either one. No model is published.
+const MODEL_ARTIFACT = process.env.SIGE_VEHICLE_MODEL_ARTIFACT || path.join(DATASET_ROOT,
+  'dataset-mision-10-20261207', 'siglip-classifiers-v10-fixed-c3', 'best-validation-candidate.joblib');
+const INFERENCE_URL = process.env.SIGE_VEHICLE_INFERENCE_URL || 'http://127.0.0.1:3188';
+let startup;
+
+async function inferenceHealth() {
+  const response = await fetch(`${INFERENCE_URL}/health`, { signal: AbortSignal.timeout(1500) });
+  if (!response.ok) throw new Error('El servicio local de visión no está listo.');
+  return response.json();
+}
+
+async function ensureInferenceWorker() {
+  if (startup) return startup;
+  startup = (async () => {
+    try { return await inferenceHealth(); } catch { /* iniciar solo si el puerto no responde */ }
+    await access(MODEL_ARTIFACT);
+    const python = path.join(DATASET_ROOT, 'entornos', 'cu126', 'Scripts', 'python.exe');
+    const script = path.join(PROJECT_ROOT, 'scripts', 'cotizador', 'servir_siglip_cotizador.py');
+    await access(python); await access(script);
+    const stateDir = path.join(DATASET_ROOT, 'dataset-mision-10-20261207');
+    await mkdir(stateDir, { recursive: true });
+    const child = spawn(python, ['-B', script, '--artifact', MODEL_ARTIFACT], {
+      cwd: PROJECT_ROOT, detached: true, windowsHide: true, stdio: 'ignore',
+      env: { ...process.env, USE_TF: '0', TRANSFORMERS_OFFLINE: '1', HF_HUB_OFFLINE: '1' },
+    });
+    child.unref();
+    await writeFile(path.join(stateDir, 'siglip-inference.pid'), String(child.pid), 'ascii');
+    let lastError;
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      try { return await inferenceHealth(); } catch (error) { lastError = error; }
+    }
+    throw new Error(`La inferencia local no inició: ${lastError?.message || 'sin respuesta'}`);
+  })().finally(() => { startup = undefined; });
+  return startup;
+}
 
 /**
  * Vistas de maletera de ejemplo, a confirmar con datos reales de
@@ -186,43 +222,22 @@ export function listarCilindrosReferencia() {
  * @returns {Promise<object>} Respuesta con la prediccion o el estado del mock.
  */
 export async function predecirVehiculo(archivo) {
-  const habilitado = process.env.AI_VEHICLE_RECOGNITION_ENABLED === 'true';
-
-  if (!habilitado) {
-    return {
-      success: true,
-      mock: true,
-      mensaje:
-        'El modulo de reconocimiento no esta habilitado todavia. ' +
-        'Ingresa marca y modelo manualmente.',
-      data: null,
-    };
+  if (!archivo?.buffer || !Buffer.isBuffer(archivo.buffer)) {
+    return { success: false, mock: false, mensaje: 'Selecciona el vehículo manualmente.', data: null };
   }
-
-  // --- Cuando exista el modelo real, la prediccion va aqui ---
-  //   const tensor = preprocesar(archivo.buffer);
-  //   const salida = await modelo.predict(tensor);
-  //   return mapearSalida(salida);
-
-  // eslint-disable-next-line no-unreachable
-  return predecirMock(archivo);
-}
-
-/** Prediccion falsa, solo para desarrollo. No se usa en produccion. */
-function predecirMock(_archivo) {
-  const clase = CLASES_MOCK[Math.floor(Math.random() * CLASES_MOCK.length)];
-
-  return {
-    success: true,
-    mock: true,
-    mensaje: 'Prediccion de ejemplo. Confirmala o corregila antes de continuar.',
-    data: {
-      marca: clase.marca,
-      modelo: clase.modelo,
-      confidence: Number((0.6 + Math.random() * 0.35).toFixed(2)),
-      requiere_confirmacion_humana: true,
-    },
-  };
+  try {
+    await ensureInferenceWorker();
+    const response = await fetch(`${INFERENCE_URL}/predict`, {
+      method: 'POST', headers: { 'Content-Type': archivo.mimetype }, body: archivo.buffer,
+      signal: AbortSignal.timeout(45000),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success) throw new Error(result.message || 'Fallo de inferencia local');
+    return { success: true, mock: false, mensaje: 'Sugerencia visual: confirma o corrige el vehículo. No es una validación técnica.', data: result.data };
+  } catch (error) {
+    return { success: false, mock: false,
+      mensaje: `Reconocimiento local no disponible (${error.message}). Selecciona el vehículo manualmente.`, data: null };
+  }
 }
 
 /**

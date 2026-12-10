@@ -403,8 +403,10 @@ wppconnect.create({
 
   catchQR: (base64Qr, asciiQR) => {
     console.log('\n================ QR WHATSAPP ================\n');
-    console.log(asciiQR);
-    console.log('\nEscanea este QR desde WhatsApp > Dispositivos vinculados.\n');
+    // No guardar el QR en archivos de log; se imprime solo en terminal TTY.
+    // vincular la cuenta. El QR se entrega únicamente como archivo local.
+    if (process.stdout.isTTY && asciiQR) process.stdout.write(`${asciiQR}\n`);
+    else console.log('QR actualizado en el archivo local; salida no interactiva.');
 
     try {
       const destino = QR_PATH || path.join(__dirname, 'qr_gnv.png');
@@ -423,7 +425,7 @@ wppconnect.create({
   devtools: false,
   useChrome: true,
   debug: false,
-  logQR: true,
+  logQR: false,
 
   browserArgs: [
     '--no-sandbox',

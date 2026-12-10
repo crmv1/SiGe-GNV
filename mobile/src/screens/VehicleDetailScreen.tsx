@@ -26,34 +26,45 @@ export default function VehicleDetailScreen({
   const [vehiculo, setVehiculo] = useState<Vehiculo | null>(null);
   const [citaActiva, setCitaActiva] = useState<citaService.Cita | null>(null);
 
+  const consultar = useCallback(async () => {
+    const respuesta = await vehicleService.getVehiculo(id);
+    let activa: citaService.Cita | null = null;
+    // La cita activa se consulta aparte; un fallo aquí no invalida el detalle del vehículo.
+    try {
+      const citas = await citaService.getMisCitas();
+      activa = citas.citas.find(
+        (c) => c.vehiculo_id === id && ESTADOS_PROCESO_ACTIVOS.has(c.estado)
+      ) || null;
+    } catch { activa = null; }
+    return { vehiculo: respuesta.vehiculo, citaActiva: activa };
+  }, [id]);
+
   const cargar = useCallback(async () => {
     setCargando(true);
     setError('');
     try {
-      const respuesta = await vehicleService.getVehiculo(id);
-      setVehiculo(respuesta.vehiculo);
-      // La cita activa de ESTE vehículo (si hay un recalificación
-      // en curso). Se consulta aparte; no se carga el detalle del
-      // vehículo con ella para no acoplar los dos endpoints.
-      try {
-        const citas = await citaService.getMisCitas();
-        const activa = citas.citas.find(
-          (c) => c.vehiculo_id === id && ESTADOS_PROCESO_ACTIVOS.has(c.estado)
-        );
-        setCitaActiva(activa || null);
-      } catch {
-        setCitaActiva(null);
-      }
+      const datos = await consultar();
+      setVehiculo(datos.vehiculo);
+      setCitaActiva(datos.citaActiva);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar el vehículo.');
     } finally {
       setCargando(false);
     }
-  }, [id]);
+  }, [consultar]);
 
   useEffect(() => {
-    cargar();
-  }, [cargar]);
+    let vigente = true;
+    consultar()
+      .then((datos) => {
+        if (!vigente) return;
+        setVehiculo(datos.vehiculo);
+        setCitaActiva(datos.citaActiva);
+      })
+      .catch((e) => { if (vigente) setError(e instanceof Error ? e.message : 'No se pudo cargar el vehículo.'); })
+      .finally(() => { if (vigente) setCargando(false); });
+    return () => { vigente = false; };
+  }, [consultar]);
 
   if (cargando && !vehiculo) {
     return <LoadingIndicator texto="Cargando el detalle…" />;

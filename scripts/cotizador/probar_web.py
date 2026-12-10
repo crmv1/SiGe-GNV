@@ -17,7 +17,7 @@ with sync_playwright() as p:
     page.get_by_role('button',name='Cotizador IA').click()
     for sample in samples:
         page.locator('input[type=file]:not([capture])').set_input_files(sample['path'])
-        page.get_by_role('button',name='Identificar vehículo').click()
+        page.get_by_role('button',name='VERIFICAR PRESUPUESTO').click()
         label=sample['label']
         expected='Vehículo no reconocido' if label=='__desconocido__' else 'Sugerencias a confirmar'
         expect(page.get_by_text(expected,exact=False)).to_be_visible(timeout=60000)

@@ -20,6 +20,12 @@ MODEL_VALUES = SEED_SQL.split('INSERT IGNORE INTO cot_modelos (marca, modelo) VA
 LABELS = sorted(' '.join(pair) for pair in re.findall(r"\('([\w]+)','([\w]+)'\)", MODEL_VALUES))
 assert len(set(LABELS)) == len(LABELS) == 30
 LICENSES = {'CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'CC-BY-3.0', 'CC-BY-SA-3.0', 'CC-BY-2.0', 'CC-BY-SA-2.0', 'PERMISO-ESCRITO'}
+
+
+def perceptual_bands(value):
+    # Hasta cinco bits distintos dejan al menos una de seis bandas intacta.
+    return [(i,(value>>shift)&mask) for i,(shift,mask) in
+            enumerate(zip((0,11,22,33,44,55),(2047,2047,2047,2047,2047,511)))]
 UNKNOWN = '__desconocido__'
 PRIORITY_MODELS = ('Nissan Sentra','Hyundai Accent','Toyota Yaris')
 
@@ -87,9 +93,14 @@ def prepare(manifest, output, minimum, seed, labels=LABELS):
         return group
 
     drop = set()
+    hash_index = defaultdict(list)
+    band_index = defaultdict(list)
     for i, (r, sha, ph, mirror) in enumerate(rows):
         flipped = int(str(mirror),16)
-        for j in range(i):
+        matches=set(hash_index[sha])
+        for band in (*perceptual_bands(ph),*perceptual_bands(flipped)):
+            matches.update(band_index[band])
+        for j in sorted(matches):
             prev, old_sha, old_ph, _ = rows[j]
             if sha != old_sha and min((ph ^ old_ph).bit_count(),(flipped ^ old_ph).bit_count()) > 5:
                 continue
@@ -97,6 +108,9 @@ def prepare(manifest, output, minimum, seed, labels=LABELS):
                 raise ValueError(f'Duplicado con etiquetas incompatibles: {r["fuente"]} / {prev["fuente"]}')
             parents[root(r['grupo'])] = root(prev['grupo'])
             drop.add(i)
+        hash_index[sha].append(i)
+        for band in perceptual_bands(ph):
+            band_index[band].append(i)
     grouped = defaultdict(list)
     group_labels = defaultdict(set)
     for i, (r, sha, _, _) in enumerate(rows):
